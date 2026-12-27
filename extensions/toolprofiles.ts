@@ -1,6 +1,6 @@
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-type ToolProfile = "read" | "web" | "shell" | "write";
+type ToolProfile = "read" | "web" | "shell" | "write" | "none" | "net";
 
 const SEARCH_TOOLS = ["web_search", "get_search_content"];
 const WEB_TOOLS = ["web_search", "source_check", "fetch_content", "get_search_content"];
@@ -10,6 +10,8 @@ const TOOLS: Record<ToolProfile, string[]> = {
 	web: ["read", "grep", "find", "ls", ...SEARCH_TOOLS],
 	shell: ["read", "grep", "find", "ls", "bash", ...WEB_TOOLS],
 	write: ["read", "grep", "find", "ls", "bash", "edit", "write", ...WEB_TOOLS],
+	none: [],
+	net: WEB_TOOLS,
 };
 const PROFILES = Object.keys(TOOLS) as ToolProfile[];
 const MODE_ENTRY = "agent-mode-state";
@@ -83,7 +85,7 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 	}
 
 	pi.registerCommand("mode", {
-		description: "Show or change tool profile: /mode read|web|shell|write|cycle|on|off|status",
+		description: "Show or change tool profile: /mode read|web|shell|write|none|net|cycle|on|off|status",
 		handler: async (args, ctx) => {
 			const choice = args.trim().toLowerCase();
 			if (!choice || choice === "status") {
@@ -95,7 +97,7 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 			else if (choice === "off" || choice === "disable") disableModes(ctx);
 			else if (choice === "cycle" || choice === "toggle") await cycleMode(ctx);
 			else if (PROFILES.includes(choice as ToolProfile)) await applyMode(ctx, choice as ToolProfile);
-			else ctx.ui.notify("Usage: /mode read | web | shell | write | cycle | on | off | status", "warning");
+			else ctx.ui.notify("Usage: /mode read | web | shell | write | none | net | cycle | on | off | status", "warning");
 		},
 	});
 
@@ -146,7 +148,7 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 		};
 	});
 
-	pi.on("before_agent_start", async (e) => (modesEnabled ? { systemPrompt: `${e.systemPrompt}\n\nActive tool profile: ${mode} (${TOOLS[mode].join(", ")})` } : undefined));
+	pi.on("before_agent_start", async (e) => (modesEnabled ? { systemPrompt: `${e.systemPrompt}\n\nActive tool profile: ${mode} (${TOOLS[mode].join(", ") || "no tools"})` } : undefined));
 
 	pi.on("tool_result", async (event) => {
 		const fp = fingerprint(event.toolName, event.input);
