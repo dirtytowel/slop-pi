@@ -73,8 +73,8 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 		ctx.ui.notify("Tool profiles disabled. All tools active; prompt decides.", "warning");
 	}
 
-	async function cycleMode(ctx: ExtensionContext): Promise<void> {
-		await applyMode(ctx, PROFILES[(PROFILES.indexOf(mode) + 1) % PROFILES.length] ?? "read");
+	async function cycleMode(ctx: ExtensionContext, step = 1): Promise<void> {
+		await applyMode(ctx, PROFILES[(PROFILES.indexOf(mode) + step + PROFILES.length) % PROFILES.length] ?? "read");
 	}
 
 	for (const p of PROFILES) {
@@ -113,6 +113,11 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 	pi.registerShortcut("tab", {
 		description: "Cycle read/web/shell/write tool profile",
 		handler: async (ctx) => await cycleMode(ctx),
+	});
+
+	pi.registerShortcut("shift+tab", {
+		description: "Cycle tool profile backwards",
+		handler: async (ctx) => await cycleMode(ctx, -1),
 	});
 
 	for (const p of PROFILES) {

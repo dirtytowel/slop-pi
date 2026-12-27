@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const HELP = `Custom
 - Tab: Cycle tool profiles: read -> web -> shell -> write
 - Alt+1..4: Jump to read / web / shell / write
-- Shift+Tab: Cycle models
+- Shift+Tab: Cycle tool profiles backwards
 - Ctrl+P: Cycle thinking level
 - Ctrl+F: Autocomplete (Tab is taken)
 - Ctrl+R: Resume session
