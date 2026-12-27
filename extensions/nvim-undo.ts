@@ -1,13 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 const UNDODIR = join(homedir(), ".vim/undodir");
 const lua = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
 export default function (pi: ExtensionAPI) {
-	const before = new Map<string, { path: string; old: Buffer }>();
+	const before = new Map<string, { path: string; old: Buffer; undo: string; history: Buffer }>();
 
 	const sockets = () => {
 		const d = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.()}`;
@@ -30,31 +30,35 @@ export default function (pi: ExtensionAPI) {
 		if (e.toolName !== "edit" && e.toolName !== "write") return;
 		const p = String((e.input as { path?: string }).path ?? "");
 		const path = resolve(ctx.cwd, p.startsWith("@") ? p.slice(1) : p);
-		if (existsSync(path) && existsSync(join(UNDODIR, path.replace(/\//g, "%")))) before.set(e.toolCallId, { path, old: readFileSync(path) });
+		const undo = join(UNDODIR, path.replace(/\//g, "%"));
+		if (existsSync(path) && existsSync(undo)) before.set(e.toolCallId, { path, old: readFileSync(path), undo, history: readFileSync(undo) });
 	});
 
 	pi.on("tool_result", async (e, ctx) => {
 		const b = before.get(e.toolCallId);
 		before.delete(e.toolCallId);
 		if (!b || e.isError) return;
-		const cur = readFileSync(b.path);
-		if (cur.equals(b.old) || (await loadedInNvim(b.path))) return;
-		const tmp = join(tmpdir(), `pi-nvim-undo-${process.pid}-${Date.now()}`);
+		let dir: string | undefined;
 		try {
-			writeFileSync(tmp, cur);
-			writeFileSync(b.path, b.old);
+			const cur = readFileSync(b.path);
+			if (cur.equals(b.old) || (await loadedInNvim(b.path))) return;
+			dir = mkdtempSync(join(UNDODIR, ".pi-"));
+			const scratch = join(dir, "buffer"), next = join(dir, "next"), history = join(dir, "history"), result = join(dir, "result");
+			writeFileSync(scratch, b.old);
+			writeFileSync(next, cur);
+			writeFileSync(history, b.history);
 			const r = await pi.exec("nvim", [
 				"--clean", "--headless", "-n", "-i", "NONE",
-				"--cmd", `set undofile undoreload=2147483647 undodir=${UNDODIR.replace(/[ \\]/g, "\\$&")}`,
-				"-c", `lua vim.fn.writefile(vim.fn.readfile(${lua(tmp)}, 'b'), vim.fn.expand('%:p'), 'b'); vim.cmd('silent! edit!'); vim.cmd('wundo ' .. vim.fn.fnameescape(vim.fn.undofile(vim.fn.expand('%:p'))))`,
-				"-c", "qa!", b.path,
+				"--cmd", "set noundofile nomodeline undoreload=2147483647",
+				"-c", `lua vim.cmd('rundo ' .. vim.fn.fnameescape(${lua(history)})); assert(vim.uv.fs_rename(${lua(next)}, ${lua(scratch)})); vim.cmd('edit!'); vim.cmd('wundo ' .. vim.fn.fnameescape(${lua(result)}))`,
+				"-c", "qa!", scratch,
 			], { timeout: 10000 });
-			if (r.code !== 0) throw new Error(r.stderr || `nvim exited ${r.code}`);
+			if (r.code !== 0 || !existsSync(result)) throw new Error(r.stderr || `nvim exited ${r.code} without undo history`);
+			if (readFileSync(b.path).equals(cur) && readFileSync(b.undo).equals(b.history)) renameSync(result, b.undo);
 		} catch (err) {
 			if (ctx.hasUI) ctx.ui.notify(`nvim-undo: ${err instanceof Error ? err.message : err}`, "error");
 		} finally {
-			if (!readFileSync(b.path).equals(cur)) writeFileSync(b.path, cur);
-			try { unlinkSync(tmp); } catch {}
+			if (dir) rmSync(dir, { recursive: true, force: true });
 		}
 	});
 }
