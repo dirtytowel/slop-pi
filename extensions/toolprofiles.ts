@@ -127,14 +127,8 @@ export default function toolProfilesExtension(pi: ExtensionAPI): void {
 		});
 	}
 
-	pi.on("input", async (event, ctx) => {
-		if (event.source === "extension") return { action: "continue" };
-		failCounts.clear();
-		if (event.text.trim() === ":q") {
-			ctx.shutdown();
-			return { action: "handled" };
-		}
-		return { action: "continue" };
+	pi.on("input", (event) => {
+		if (event.source !== "extension") failCounts.clear();
 	});
 
 	pi.on("tool_call", async (event) => {
